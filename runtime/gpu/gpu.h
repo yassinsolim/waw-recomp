@@ -28,6 +28,11 @@ namespace gpu
     // After each of the title's presents.
     void Presented();
 
+    // Whether the clear a resolve asks for is made in every colour image the
+    // renderer holds for the tiles it cleared (vulkan/tile_clear.h): the
+    // title's (T_RESOLVE_CLEARS_TILES), or what MW2_RESOLVE_CLEARS_TILES says.
+    bool ResolveClearsTiles();
+
     // The block D3D9 polls for the command processor's progress through its
     // command-buffer arena: a position at +4 and a sequence counter at +0.
     void SetArenaProgressBlock(uint32_t address);

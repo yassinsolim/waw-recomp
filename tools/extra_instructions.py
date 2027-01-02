@@ -232,6 +232,17 @@ GENERAL_DECODERS = {
 if title.NAME in GENERAL:
     DECODERS = GENERAL_DECODERS
 
+
+def summary_return_clear(address, x):
+    """bnslr, which the general set has besides: bsolr's hook with its two
+    ways exchanged, the return taken when the summary bit is clear."""
+    hook, (when_set, when_clear) = summary_branch(False, returns=True)(address, x)
+    return hook, (when_clear, when_set)
+
+
+GENERAL_DECODERS["bnslr"] = summary_return_clear
+
+
 def vupkd3d(address, x):
     """vupkd3d128 vD,vB,type*4: the recompiler has three of the seven kinds of
     packed vertex data and writes a trap for the others, which it does not
@@ -266,6 +277,20 @@ for start, size in title.code(img):
         if (x & 0xFC0007F0) == 0x180007F0 and ((x >> 16) & 0x1F) >> 2 > 2:
             found.append((address, "vupkd3d128"))
 DECODERS["vupkd3d128"] = vupkd3d
+# The hints of a thread's priority to the processor, which a title of the
+# general set may have (cctph is `or r3,r3,r3`, a spin wait's): they change no
+# register, and nothing is what the recompiler writes for an instruction it
+# reports, so each is right as it stands and gets no hook. Each is held
+# against its one encoding and taken out of what is decoded below; the
+# configuration's last lines say how many there are.
+HINTS = {"cctpl": 0x7C210B78, "cctpm": 0x7C421378, "cctph": 0x7C631B78} if title.NAME in GENERAL else {}
+hinted = {}
+for address, mnemonic in found:
+    if mnemonic in HINTS:
+        if word(address) != HINTS[mnemonic]:
+            raise SystemExit(f"{address:08X}: {word(address):08X} is reported as {mnemonic}, which is {HINTS[mnemonic]:08X}")
+        hinted[mnemonic] = hinted.get(mnemonic, 0) + 1
+found = [(address, mnemonic) for address, mnemonic in found if mnemonic not in HINTS]
 # The recording forms the recompiler writes no comparison for, which it
 # reports in other words ("rldicl. at 82801408 has RC bit enabled but no
 # comparison was generated"): a hook after each sets cr0 from the result,
@@ -315,3 +340,9 @@ elif recorded:
 with open(title.TOML, "w", newline="\n") as out:
     out.write(text + header + "".join(hooks))
 print(f"{len(hooks)} hooks written to {title.TOML}: {', '.join(f'{m} {n}' for m, n in sorted(counts.items()))}")
+if hinted:
+    note = ", ".join(f"{m} ({n})" for m, n in sorted(hinted.items()))
+    with open(title.TOML, "a", newline="\n") as out:
+        out.write(f"\n# No hook: {note}. A hint of the thread's priority to the processor changes\n"
+                  "# no register, and the recompiler writes nothing for what it reports.\n")
+    print(f"no hook for {note}: hints that change no register")

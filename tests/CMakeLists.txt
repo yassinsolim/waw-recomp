@@ -375,6 +375,16 @@ add_executable(vertex-window-test
 target_include_directories(vertex-window-test PRIVATE "${MW2_RUNTIME}/gpu/vulkan")
 add_test(NAME vertex-window COMMAND vertex-window-test)
 
+# ---- which images a resolve's clear is made in ---------------------------------
+# EDRAM is one memory and the renderer has an image for each way a tile is
+# declared (runtime/gpu/vulkan/tile_clear.h): the 8_8_8_8 image on the tiles a
+# 32_FLOAT surface's resolve cleared is cleared with it, so the shadows a
+# frame blends there find the clear and not the frame before's picture.
+add_executable(tile-clear-test
+    "${CMAKE_CURRENT_SOURCE_DIR}/tile_clear_test.cpp")
+target_include_directories(tile-clear-test PRIVATE "${MW2_RUNTIME}/gpu/vulkan")
+add_test(NAME tile-clear COMMAND tile-clear-test)
+
 # ---- whether a Mali builds a first visit's pipelines side by side -------------
 # On for an Arm GPU under driver r41 (where it was measured) with two compile
 # threads or more; off for every other chip and release unless asked, and where
@@ -457,6 +467,14 @@ add_executable(audio-cushion-test
     "${CMAKE_CURRENT_SOURCE_DIR}/audio_cushion_test.cpp")
 target_include_directories(audio-cushion-test PRIVATE "${MW2_RUNTIME}")
 add_test(NAME audio-cushion COMMAND audio-cushion-test)
+
+# ---- LZO1X, which Black Ops III's own decoder is checked against ------------
+# runtime/lzo1x.h: the decoder on two streams the LZO library made and on what
+# it must refuse, and the stream of every instruction, which a diagnostics
+# build gives the title's decoder (runtime/dispatch_trace.cpp).
+add_executable(lzo1x-test "${CMAKE_CURRENT_SOURCE_DIR}/lzo1x_test.cpp")
+target_include_directories(lzo1x-test PRIVATE "${MW2_RUNTIME}")
+add_test(NAME lzo1x COMMAND lzo1x-test)
 
 # ---- how the sound sink opens a stream again ---------------------------------
 # What it does when a stream will not start or is disconnected, over and over,
@@ -1404,6 +1422,7 @@ add_executable(stall-watch-test
     "${CMAKE_CURRENT_SOURCE_DIR}/stall_watch_test.cpp")
 target_include_directories(stall-watch-test PRIVATE "${MW2_RUNTIME}")
 add_test(NAME stall-watch COMMAND stall-watch-test)
+
 
 # ---- a title that has stopped is not a driver that draws nothing -------------
 # When the title's main thread last came round (runtime/title_pulse.h): quiet

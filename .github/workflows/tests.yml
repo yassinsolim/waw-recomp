@@ -75,6 +75,8 @@ jobs:
       - name: Test that the README clips are looping AVIFs within their size
         run: python3 -B tests/readme_clips_test.py
 
+      - name: Test the hooks the general set's returns and priority hints get
+        run: python3 -B tests/extra_instructions_general_test.py
       - name: Test the executable report tool on executables it makes itself
         run: python3 -B tests/exe_report_test.py
 

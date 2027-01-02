@@ -246,6 +246,25 @@ subset in `third_party/ffmpeg-xenia/`, with Xenia's hand-written `config.h`.
 Stock FFmpeg has only a packet-level XMA2 decoder, which cannot follow the
 frame-precise bit offsets and loop points a context works in.
 
+**The kernel's XMA calls** (`kernel/xma_kernel.cpp`, built with
+`MW2_KERNEL_XMA`). A sound library need not fill a context in or write the
+registers itself: the kernel has a call for every field
+(`XMAInitializeContext`, `XMASetInputBuffer0` and `1` and their `Valid`
+calls, the read and write offsets of both buffers, `XMASetLoopData`,
+`XMAGetPacketMetadata`) and for the decoder's start and stop
+(`XMAEnableContext`, `XMADisableContext`, `XMABlockWhileInUse`). They are the
+same contexts of the same decoder: a call reads or writes the fields of the
+64-byte block under the context's lock (`apu::xma::Set`, `Get`, `Restart`),
+`XMAEnableContext` decodes on the calling thread as a kick of the register
+does, and the two waits are the lock register's. A buffer is given by its
+guest address: one in the physical arena is kept by its physical address as
+the hardware has it, one anywhere else by the address itself, which the
+decoder takes for what it is (above `0x20000000`): its physical address
+would also be that of a block of the arena, which is another memory here.
+Nothing of them is compiled unless `MW2_KERNEL_XMA` is on
+(`tests/kernel_xma_test.cpp` checks the calls against a stand-in for the
+decoder).
+
 ### Who the decoder's kick raises
 
 A thread that kicks the decoder is given Android's audio priority (nice -16)

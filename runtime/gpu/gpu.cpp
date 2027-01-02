@@ -2,6 +2,7 @@
 // vertical blank, and the interrupts both raise into the title's handler.
 #include <ppc_recomp_shared.h>
 #include "title.h"
+#include "../env.h"
 #include "../pacing_trace.h"
 #include "../stutters.h"
 #include "../report.h"
@@ -486,6 +487,14 @@ void gpu::SetInterruptCallback(uint32_t callback, uint32_t context)
 }
 
 void gpu::Presented() { CensusPresent(); }
+
+// Whether a resolve's clear is made in every colour image on the tiles it
+// cleared (vulkan/tile_clear.h): the title's, or what the switch says.
+bool gpu::ResolveClearsTiles()
+{
+    static const bool on = env::Number("MW2_RESOLVE_CLEARS_TILES", T_RESOLVE_CLEARS_TILES) != 0;
+    return on;
+}
 
 void gpu::Swap() { g.frames++; }
 

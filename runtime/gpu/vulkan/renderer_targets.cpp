@@ -3,6 +3,8 @@
 #include "renderer_state.h"
 #include "../../log.h"
 #include "msaa_choice.h"
+#include "tile_clear.h"
+#include "../gpu.h"
 
 #include <algorithm>
 
@@ -986,11 +988,40 @@ namespace vk::renderer::detail
         {
             const gpu::SurfaceInfo surface{ r[gpu::RB_SURFACE_INFO] };
             const gpu::ColorInfo colour{ r[gpu::RB_COLOR_INFO] };
-            if (Target* target = FindTarget({ colour.BaseTile(), surface.Pitch(),
-                                              uint32_t(ColourFormatFor(colour.Format())),
-                                              surface.MsaaSamples(), false,
-                                              PassScale(r[gpu::RB_DEPTH_INFO], surface.MsaaSamples()) }))
+            const TargetKey cleared{ colour.BaseTile(), surface.Pitch(),
+                                     uint32_t(ColourFormatFor(colour.Format())),
+                                     surface.MsaaSamples(), false,
+                                     PassScale(r[gpu::RB_DEPTH_INFO], surface.MsaaSamples()) };
+            if (Target* target = FindTarget(cleared))
                 ClearColour(*target, r[gpu::RB_COLOR_CLEAR]);
+            // The tiles are one memory however they are declared, and there
+            // is an image here for each declaration: where the title says so
+            // (T_RESOLVE_CLEARS_TILES; tile_clear.h) the clear is made in
+            // the 8_8_8_8 image on the same tiles as well, which otherwise
+            // holds what was last drawn through it -- the frame before's
+            // picture, where a title blends its shadows into the white that
+            // a 32_FLOAT surface's resolve leaves there.
+            if (gpu::ResolveClearsTiles())
+            {
+                const auto surfaceOf = [](const TargetKey& key) {
+                    return tile_clear::Surface{ key.baseTile, key.pitch, key.samples, key.scale, key.format };
+                };
+                for (auto& [key, other] : g.targets)
+                {
+                    if (key.depth || !tile_clear::Reaches(surfaceOf(cleared), surfaceOf(key),
+                                                          other.format == VK_FORMAT_R8G8B8A8_UNORM))
+                        continue;
+                    ClearColour(other, r[gpu::RB_COLOR_CLEAR]);
+                    static bool said = false;
+                    if (!said)
+                    {
+                        said = true;
+                        LOGI("renderer: a resolve's clear of the surface at EDRAM tile %u, to %08X, is made in the"
+                             " 8_8_8_8 image on the same tiles as well, for the first time (T_RESOLVE_CLEARS_TILES)",
+                             key.baseTile, r[gpu::RB_COLOR_CLEAR]);
+                    }
+                }
+            }
         }
 
         if (control.ClearsDepth())

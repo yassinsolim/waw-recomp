@@ -670,6 +670,8 @@
 #define T_Unlock_AllItemsUnlocked 821C9168
 #define T_Emblem_BackgroundLocked 8218D918
 #define T_Lua_IsAttachmentSlotLocked 825DEA70
+// The zombies' LZO1X decoder (the multiplayer's below, T_LZO1X_Decompress).
+#define T_LZO1X_Decompress        8260D120
 
 // Not derived for this title: the code that reads each of these checks for zero.
 #define T_DATA_DeviceTable        0u
@@ -811,6 +813,13 @@
 // for and pushes the boolean. The zombies' Weapon Kits draw their padlocks
 // from it.
 #define T_Lua_IsAttachmentSlotLocked 825E0600
+// LZO1X, (in, its size, out, the room's size and then the size written) ->
+// 0 at the stream's end mark: the one dispatch of its 21 KB is a table of 768
+// halfwords indexed by the instruction byte and 256 times the decoder's
+// state. Its one caller is the stream packs' block reader (sub_824C5B00),
+// for a block of kind 5 or 6. dispatch_trace.cpp gives it a stream of every
+// instruction in a diagnostics build.
+#define T_LZO1X_Decompress        82616188
 
 // Not derived for this title: the code that reads each of these checks for zero.
 #define T_DATA_DeviceTable        0u
@@ -2168,6 +2177,14 @@
 // The multiplayer's 821D8598 and its word: the same routine, the same layout.
 #define T_DB_LoadTechniqueSet    82149AE0
 #define T_DB_TechniqueSetRecord  0x8251E77Cu
+// The script's coopinfo(kind, player[, text]) (the builtins' table names it
+// at 82494DC4): the co-op messages beside the screen, seven kinds from
+// "msgcoop_1stplace" to "msgcoop_collectible", sent to the clients as the
+// server command "^". dispatch_trace.cpp says which case a call took.
+#define T_Scr_CoopInfo            821D0E70
+#define T_SV_GameSendServerCommand 822476F0  // (client or -1 for all, kind of command, text)
+#define T_Scr_GetNumParam         82326400   // (instance) -> the call's parameters
+#define T_Scr_GetString           8232C508   // (index, instance) -> text
 
 #elif defined(BO1_TITLE) && defined(BO1_TITLE_MP)
 
@@ -2936,6 +2953,14 @@
 #define T_CG_ServerCommand        822F2C40
 #define T_UI_OpDvarInt            821F52A0   // (operand, result)
 #define T_UI_OpDvarBool           821F53A8
+// The opposing team's name, (team, team) -> "TEAM_ALLIES" for the Axis (1),
+// "TEAM_AXIS" for the Allies (2), and for no team (0) and the spectators (3)
+// what T_CG_GetTeamName, (team) -> "TEAM_FREE", "TEAM_AXIS", "TEAM_ALLIES" or
+// "TEAM_SPECTATOR", has for it. The menus' `player( otherteamname )` asks
+// through its one caller (sub_822F9E68, from the operator sub_821F4BB0).
+// dispatch_trace.cpp says which case a call took.
+#define T_CG_GetOpposingTeamName  822F9D88
+#define T_CG_GetTeamName          822F9AF0
 
 // Leaf routines run as native code (native_routines.cpp): the campaign's,
 // each found here by its whole sequence of opcodes, matched once.
@@ -5013,6 +5038,21 @@
 #ifndef T_SET_LETS_GO
 #define T_SET_LETS_GO          0
 #endif
+
+// Whether the clear a resolve asks for (RB_COPY_CONTROL bit 8) is made in
+// every colour image the renderer holds for the tiles it cleared, or only in
+// the one of the format the surface was declared in at the resolve
+// (gpu/vulkan/tile_clear.h, ClearAfterResolve): 1 or 0, which a title says
+// in its own block. EDRAM is one memory, and a title that clears a surface
+// through one format and then draws into the same tiles through another,
+// with no clear of its own, finds the frame before's picture there without
+// it. Off for the titles that shipped before it: none of their frames has
+// been looked at with it. MW2_RESOLVE_CLEARS_TILES=0|1 says otherwise for a
+// run, and the log names the first clear made so.
+#ifndef T_RESOLVE_CLEARS_TILES
+#define T_RESOLVE_CLEARS_TILES 0
+#endif
+
 
 // Whether a draw's vertex index offset (VGT_INDX_OFFSET, gpu::IndexOffset) is
 // added to its vertices, as the chip adds it (vk::vertex_window): 1 or 0,

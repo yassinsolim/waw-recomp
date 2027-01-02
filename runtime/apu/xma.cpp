@@ -273,6 +273,11 @@ namespace
 
     uint8_t* Physical(uint32_t physical)
     {
+#if defined(MW2_KERNEL_XMA)
+        // A buffer the kernel's calls were given is in the context by its
+        // guest address (xma.h, Field): anything past the console's 512 MB.
+        if (physical >= 0x20000000u) return GuestPtr<uint8_t>(physical);
+#endif
         return GuestPtr<uint8_t>(kernel::FromPhysical(physical));
     }
 
@@ -336,6 +341,23 @@ namespace
             loopStartSkipPending_ = false;
             if (av_) avcodec_flush_buffers(av_);
         }
+
+#if defined(MW2_KERNEL_XMA)
+        // The kernel's XMAInitializeContext: the block and the decoder as
+        // Release leaves them, the context still its owner's, and then what
+        // `fill` writes for the stream that starts.
+        template <typename Fill> void Restart(Fill fill)
+        {
+            std::lock_guard<std::mutex> guard(lock);
+            ContextData data{};
+            fill(data);
+            data.Store(GuestPtr<uint8_t>(guestPtr));
+            remainingSubframes_ = 0;
+            loopFrameOutputLimit_ = 0;
+            loopStartSkipPending_ = false;
+            if (av_) avcodec_flush_buffers(av_);
+        }
+#endif
 
         // Runs the context until its input is spent or its output ring is full.
         bool Work()
@@ -1018,3 +1040,144 @@ void apu::xma::Report()
          g_kicks.load(), g_locks.load(), g_clears.load(), g_lockAllStores.load(),
          (unsigned long long)frames, used, g_peakAllocated, g_errors.load());
 }
+
+#if defined(MW2_KERNEL_XMA)
+// ---- for the kernel's calls (xma.h, kernel/xma_kernel.cpp) -------------------
+namespace
+{
+    using apu::xma::Field;
+
+    // How a buffer the title named by its guest address is kept in the
+    // context. One in the physical arena by its physical address, as the
+    // hardware has it and as a title that fills a context in itself writes
+    // it. One anywhere else (the image's data, the heap) by the address
+    // itself, which Physical() takes for what it is: its physical address
+    // is also that of a block of the arena, which is another memory here.
+    uint32_t Kept(uint32_t address)
+    {
+        return address >= guest::kPhysicalBase && address < guest::kPhysicalEnd ? kernel::ToPhysical(address) : address;
+    }
+
+    uint32_t Read(const ContextData& d, Field field)
+    {
+        switch (field)
+        {
+        case Field::Input0:              return d.input_buffer_0_ptr;
+        case Field::Input0Packets:       return d.input_buffer_0_packet_count;
+        case Field::Input0Valid:         return d.input_buffer_0_valid;
+        case Field::Input1:              return d.input_buffer_1_ptr;
+        case Field::Input1Packets:       return d.input_buffer_1_packet_count;
+        case Field::Input1Valid:         return d.input_buffer_1_valid;
+        case Field::InputReadOffset:     return d.input_buffer_read_offset;
+        case Field::Output:              return d.output_buffer_ptr;
+        case Field::OutputBlocks:        return d.output_buffer_block_count;
+        case Field::OutputValid:         return d.output_buffer_valid;
+        case Field::OutputReadOffset:    return d.output_buffer_read_offset;
+        case Field::OutputWriteOffset:   return d.output_buffer_write_offset;
+        case Field::SubframeDecodeCount: return d.subframe_decode_count;
+        case Field::Stereo:              return d.is_stereo;
+        case Field::SampleRate:          return d.sample_rate;
+        case Field::LoopStart:           return d.loop_start;
+        case Field::LoopEnd:             return d.loop_end;
+        case Field::LoopCount:           return d.loop_count;
+        case Field::LoopSubframeEnd:     return d.loop_subframe_end;
+        case Field::LoopSubframeSkip:    return d.loop_subframe_skip;
+        case Field::PacketMetadata:      return d.packet_metadata;
+        }
+        return 0;
+    }
+
+    void Write(ContextData& d, Field field, uint32_t value)
+    {
+        // A field has the hardware's width, and a value that does not fit it
+        // loses its top there as it does here; said, since it is a stream the
+        // decoder then reads wrongly.
+        const auto fits = [&](uint32_t bits)
+        {
+            if (value >> bits) XMAERR("%08X is given for a field of %u bits (field %u)", value, bits, uint32_t(field));
+            return value;
+        };
+        switch (field)
+        {
+        case Field::Input0:              d.input_buffer_0_ptr = Kept(value); break;
+        case Field::Input0Packets:       d.input_buffer_0_packet_count = fits(12); break;
+        case Field::Input0Valid:         d.input_buffer_0_valid = value != 0; break;
+        case Field::Input1:              d.input_buffer_1_ptr = Kept(value); break;
+        case Field::Input1Packets:       d.input_buffer_1_packet_count = fits(12); break;
+        case Field::Input1Valid:         d.input_buffer_1_valid = value != 0; break;
+        case Field::InputReadOffset:     d.input_buffer_read_offset = fits(26); break;
+        case Field::Output:              d.output_buffer_ptr = Kept(value); break;
+        case Field::OutputBlocks:        d.output_buffer_block_count = fits(5); break;
+        case Field::OutputValid:         d.output_buffer_valid = value != 0; break;
+        case Field::OutputReadOffset:    d.output_buffer_read_offset = fits(5); break;
+        case Field::OutputWriteOffset:   d.output_buffer_write_offset = fits(5); break;
+        case Field::SubframeDecodeCount: d.subframe_decode_count = fits(4); break;
+        case Field::Stereo:              d.is_stereo = value != 0; break;
+        case Field::SampleRate:          d.sample_rate = fits(2); break;
+        case Field::LoopStart:           d.loop_start = fits(26); break;
+        case Field::LoopEnd:             d.loop_end = fits(26); break;
+        case Field::LoopCount:           d.loop_count = fits(8); break;
+        case Field::LoopSubframeEnd:     d.loop_subframe_end = fits(3); break;
+        case Field::LoopSubframeSkip:    d.loop_subframe_skip = fits(3); break;
+        case Field::PacketMetadata:      d.packet_metadata = fits(5); break;
+        }
+    }
+}
+
+bool apu::xma::Restart(uint32_t guestAddress, Fields fields)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0) return false;
+    g_contexts[id].Restart([&](ContextData& data) { for (const auto& [field, value] : fields) Write(data, field, value); });
+    return true;
+}
+
+bool apu::xma::Set(uint32_t guestAddress, Fields fields)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0) return false;
+    Context& context = g_contexts[id];
+    std::lock_guard<std::mutex> guard(context.lock);
+    uint8_t* block = GuestPtr<uint8_t>(context.guestPtr);
+    ContextData data; data.Load(block);
+    for (const auto& [field, value] : fields) Write(data, field, value);
+    data.Store(block);
+    return true;
+}
+
+uint32_t apu::xma::Get(uint32_t guestAddress, Field field)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0) return 0;
+    Context& context = g_contexts[id];
+    std::lock_guard<std::mutex> guard(context.lock);
+    ContextData data; data.Load(GuestPtr<uint8_t>(context.guestPtr));
+    return Read(data, field);
+}
+
+bool apu::xma::Enable(uint32_t guestAddress)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0) return false;
+    g_kicks++;
+#ifdef MW2_ANDROID
+    // As a kick through the register (RegisterStore): the thread that drives
+    // the decoder is one of the title's audio threads.
+    thread_local const bool raised = (android::perf::RaiseAudioPriority(), true);
+    (void)raised;
+#endif
+    return g_contexts[id].Work();
+}
+
+bool apu::xma::Block(uint32_t guestAddress, bool wait)
+{
+    const int id = ContextId(guestAddress);
+    if (id < 0) return false;
+    g_locks++;
+    Context& context = g_contexts[id];
+    if (wait) { std::lock_guard<std::mutex> guard(context.lock); return true; }
+    if (!context.lock.try_lock()) return false;
+    context.lock.unlock();
+    return true;
+}
+#endif

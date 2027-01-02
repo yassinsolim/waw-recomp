@@ -206,6 +206,11 @@ if(BUILD_TESTING)
     mw3_runtime_test(kernel_profile_test runtime/kernel/profile.cpp runtime/kernel/durable.cpp)
     add_test(NAME kernel-input-scripted COMMAND kernel_input_test scripted)
     set_tests_properties(kernel-input-scripted PROPERTIES TIMEOUT 60)
+    # The kernel's XMA calls (MW2_KERNEL_XMA) against a
+    # stand-in for the decoder: what each reads of its arguments, the fields
+    # of a context it reads and writes, and what it answers.
+    mw3_runtime_test(kernel_xma_test runtime/kernel/xma_kernel.cpp)
+    target_compile_definitions(kernel_xma_test PRIVATE MW2_KERNEL_XMA=1)
     # The leave the bound queues (console::RunNow("disconnect")) taken back when the player
     # is back before the title polled its input (console::Cancel, away.h's Enter).
     mw3_runtime_test(console_cancel_test runtime/console_queue.cpp)
@@ -365,6 +370,11 @@ set(MW2_IS_COD4 OFF)
 # PPC_EXTRA_GENERAL; tools/extra_instructions.py, GENERAL): its branch below
 # turns this on.
 set(MW2_EXTRA_GENERAL OFF)
+# The kernel's XMA calls (runtime/kernel/xma_kernel.cpp, the context's fields
+# in runtime/apu/xma.cpp), for a sound library that asks the kernel for its
+# XMA decoding instead of filling a context in and writing the decoder's
+# registers itself. Nothing of them is compiled unless this is ON.
+set(MW2_KERNEL_XMA OFF)
 set(MW2_IS_AW OFF)
 set(MW2_IS_BO3 OFF)
 set(MW2_IS_WAW OFF)
@@ -503,6 +513,9 @@ else()
 endif()
 if(MW2_EXTRA_GENERAL)
     add_compile_definitions(PPC_EXTRA_GENERAL=1)
+endif()
+if(MW2_KERNEL_XMA)
+    add_compile_definitions(MW2_KERNEL_XMA=1)
 endif()
 # And which version of it: the one title update 6 makes of the disc's (tu6),
 # or the disc's own (tu0), recompiled into ppc_tu0/ and ppc_mp_tu0/.

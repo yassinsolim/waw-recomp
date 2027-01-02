@@ -1571,6 +1571,31 @@ void vk::renderer::detail::DrawInSlot(const gpu::RegisterFile& r, const DrawCall
                 LOGK("%s", line);
             }
         }
+        // The textures the two programs sample, as their fetch constants
+        // name them: the console's format and its component signs (0 as
+        // stored, 1 two's complement, 2 biased to -1..1, 3 through the gamma
+        // curve), size, levels, swizzle, filters, exponent adjust.
+        for (uint32_t bits = vertex->translation.textureMask | pixel->translation.textureMask; bits; bits &= bits - 1)
+        {
+            const uint32_t slot = uint32_t(std::countr_zero(bits));
+            gpu::TextureFetch fetch;
+            for (uint32_t i = 0; i < 6; i++) fetch.d[i] = r[gpu::kConstantBaseFetch + slot * 6 + i];
+            const char* format = gpu::TextureFormatName(fetch.Format());
+            LOGK("verts:   texture slot %u (%s%s): %s (%u) %ux%ux%u, dimension %u, at %08X, mips at %08X, levels %u..%u%s,"
+                 " signs %u %u %u %u, swizzle %03X, endian %u, %s, pitch %u, exponent adjust %d, LOD bias %d/32,"
+                 " filters mag %u min %u mip %u aniso %u, clamp %u %u %u | %08X %08X %08X %08X %08X %08X",
+                 slot, (pixel->translation.textureMask >> slot & 1) ? "pixel" : "",
+                 (vertex->translation.textureMask >> slot & 1) ? "vertex" : "",
+                 format ? format : "unknown", fetch.Format(), fetch.Width(), fetch.Height(), fetch.Depth(),
+                 unsigned(fetch.Dimension()), fetch.BaseAddress(), fetch.MipAddress(), fetch.MinMipLevel(),
+                 fetch.MaxMipLevel(), fetch.PackedMips() ? " packed" : "",
+                 unsigned(fetch.Sign(0)), unsigned(fetch.Sign(1)), unsigned(fetch.Sign(2)), unsigned(fetch.Sign(3)),
+                 fetch.Swizzle(), unsigned(fetch.Endian()), fetch.Tiled() ? "tiled" : "not tiled", fetch.Pitch(),
+                 int32_t(fetch.d[3] << 13) >> 26, int32_t(fetch.d[4] << 10) >> 22,
+                 unsigned(fetch.MagFilter()), unsigned(fetch.MinFilter()), unsigned(fetch.MipFilter()),
+                 fetch.Anisotropy(), unsigned(fetch.ClampX()), unsigned(fetch.ClampY()), unsigned(fetch.ClampZ()),
+                 fetch.d[0], fetch.d[1], fetch.d[2], fetch.d[3], fetch.d[4], fetch.d[5]);
+        }
     }
 
     if constexpr (diag::kOn)

@@ -399,7 +399,8 @@ class KnownTest(unittest.TestCase):
             for section_name, address, size, note, digest in sections:
                 self.assertRegex(digest, r"^[0-9a-f]{16}$")
                 self.assertIn(note, ("", "code", "zeros"))
-                self.assertGreaterEqual(address, BASE)
+                self.assertGreaterEqual(address, sections[0][1])  # the headers' row is where the image begins
+            self.assertGreaterEqual(sections[0][1], 0x00400000)
             self.assertTrue(any(s[3] == "code" for s in sections), library)
             self.assertNotIn(file_sha, files)
             files.add(file_sha)
@@ -430,8 +431,14 @@ class KnownTest(unittest.TestCase):
         self.assertEqual(set(tool.TITLES), ids)
 
     def test_what_the_games_share_is_no_evidence(self):
-        # Bink's data section is the same in every game, and a few bytes or zeros are the same everywhere.
-        bink = {(s[2], s[4]) for row in tool.KNOWN for s in row[9] if s[0] == "BINKBSS" and s[3] == ""}
+        # Bink's data section is the same in the games that have the same Bink, and a few
+        # bytes or zeros are the same everywhere.
+        games = {}
+        for row in tool.KNOWN:
+            for s in row[9]:
+                if s[0] == "BINKBSS" and s[3] == "":
+                    games.setdefault((s[2], s[4]), set()).add(row[1])
+        bink = {key for key, of in games.items() if len(of) > 1}
         self.assertTrue(bink)
         for size, digest in bink:
             self.assertFalse(tool.evidence(size, "", digest))

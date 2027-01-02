@@ -54,6 +54,25 @@ dependencies.
 
 - **With a resolve.** `RB_COPY_CONTROL` bits 8/9 clear what the resolve read:
   `RB_COLOR_CLEAR` is ARGB, and `RB_DEPTH_CLEAR` is depth << 8 | stencil.
+  The clear is made in the image of the format the surface is declared in at
+  the resolve. EDRAM is one memory, though, and there is an image here for
+  each way a tile has been declared: where a title says so
+  (`T_RESOLVE_CLEARS_TILES`, `MW2_RESOLVE_CLEARS_TILES`; `tile_clear.h`,
+  `tests/tile_clear_test.cpp`) the clear is made in the `8_8_8_8` image on the
+  same tiles (base tile, pitch, samples and scale alike) as well. A frame
+  that draws depth into a `32_FLOAT` surface, resolves it with a clear to
+  `FFFFFFFF` and then blends its shadows (destination times one minus
+  source) into the same tiles as `8_8_8_8`, with no clear of its own, finds
+  white there on the console; without the rule it finds the frame before's
+  finished picture, and the sun's light on whatever samples the shadow
+  buffer resolved from it is multiplied by last frame's colour. Off unless a
+  title's table says so. Of the titles, the two whose frames draw
+  these formats were run with it on (Advanced Warfare: a campaign level
+  from its start to the street and a private match; Black Ops III: a match
+  with bots and a zombies map; every resolve traced): neither asks a
+  resolve for a clear (`RB_COPY_CONTROL` is `00100000`, `00100040` or
+  `00000004` at every one), so the rule is never reached in them, and 60
+  recorded frames of each replayed with it off and on sign the same.
 - **The EDRAM clear idiom.** MW2 draws a rectangle list with depth writes on,
   `ZFunc` `ALWAYS`, and the X/Y viewport scale off. The rectangles come in pairs:
   most of a row at half pitch and twice the samples, then the leftover columns,
